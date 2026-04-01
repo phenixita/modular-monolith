@@ -1,10 +1,29 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace VendingMachine.Reporting;
 
+/// <summary>
+/// Internal helper to encapsulate logging and telemetry pattern across service operations.
+/// Implements DRY principle to avoid code duplication in service layer.
+/// Emits structured logs, distributed traces (ActivitySource) and performance metrics (Meter)
+/// so that AI agents can consume telemetry in self-service to iterate on performance targets.
+/// </summary>
 internal static class LoggingHelper
 {
+    internal const string ActivitySourceName = "VendingMachine.Reporting";
+
+    // ActivitySource and Meter are intentionally static application-lifetime singletons.
+    // This matches the .NET instrumentation pattern (see Microsoft Metrics docs).
+    // Disposing them early would deregister the source/meter and break telemetry.
+    // The CLR handles cleanup when the process exits.
+    private static readonly ActivitySource ActivitySource = new(ActivitySourceName);
+    private static readonly Meter Meter = new(ActivitySourceName);
+    private static readonly Histogram<long> OperationDuration =
+        Meter.CreateHistogram<long>("operation.duration", "ms", "Duration of service operations in milliseconds");
+
     public static async Task<T> ExecuteWithLoggingAsync<T>(
         ILogger logger,
         string operationName,
@@ -12,26 +31,43 @@ internal static class LoggingHelper
         LogLevel successLevel = LogLevel.Debug,
         object? parameters = null)
     {
+        using var activity = ActivitySource.StartActivity(operationName, ActivityKind.Internal);
         var sw = Stopwatch.StartNew();
 
         if (parameters != null)
+        {
             logger.LogTrace("{Operation} parameters {@Parameters}", operationName, parameters);
+            activity?.SetTag("operation.parameters", JsonSerializer.Serialize(parameters));
+        }
 
         logger.Log(successLevel, "{Operation} starting", operationName);
 
         try
         {
             var result = await operation();
+            var elapsed = sw.ElapsedMilliseconds;
 
             logger.Log(successLevel, "{Operation} completed in {ElapsedMs}ms with result {@Result}",
-                operationName, sw.ElapsedMilliseconds, result);
+                operationName, elapsed, result);
+
+            activity?.SetStatus(ActivityStatusCode.Ok);
+            OperationDuration.Record(elapsed,
+                new TagList { { "operation", operationName }, { "status", "ok" } });
 
             return result;
         }
         catch (Exception ex)
         {
+            var elapsed = sw.ElapsedMilliseconds;
+
             logger.LogError(ex, "{Operation} failed after {ElapsedMs}ms",
-                operationName, sw.ElapsedMilliseconds);
+                operationName, elapsed);
+
+            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            activity?.AddException(ex);
+            OperationDuration.Record(elapsed,
+                new TagList { { "operation", operationName }, { "status", "error" } });
+
             throw;
         }
     }
@@ -43,24 +79,41 @@ internal static class LoggingHelper
         LogLevel successLevel = LogLevel.Debug,
         object? parameters = null)
     {
+        using var activity = ActivitySource.StartActivity(operationName, ActivityKind.Internal);
         var sw = Stopwatch.StartNew();
 
         if (parameters != null)
+        {
             logger.LogTrace("{Operation} parameters {@Parameters}", operationName, parameters);
+            activity?.SetTag("operation.parameters", JsonSerializer.Serialize(parameters));
+        }
 
         logger.Log(successLevel, "{Operation} starting", operationName);
 
         try
         {
             await operation();
+            var elapsed = sw.ElapsedMilliseconds;
 
             logger.Log(successLevel, "{Operation} completed in {ElapsedMs}ms",
-                operationName, sw.ElapsedMilliseconds);
+                operationName, elapsed);
+
+            activity?.SetStatus(ActivityStatusCode.Ok);
+            OperationDuration.Record(elapsed,
+                new TagList { { "operation", operationName }, { "status", "ok" } });
         }
         catch (Exception ex)
         {
+            var elapsed = sw.ElapsedMilliseconds;
+
             logger.LogError(ex, "{Operation} failed after {ElapsedMs}ms",
-                operationName, sw.ElapsedMilliseconds);
+                operationName, elapsed);
+
+            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            activity?.AddException(ex);
+            OperationDuration.Record(elapsed,
+                new TagList { { "operation", operationName }, { "status", "error" } });
+
             throw;
         }
     }
