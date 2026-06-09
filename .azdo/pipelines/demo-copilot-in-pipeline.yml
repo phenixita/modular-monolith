@@ -31,7 +31,7 @@ stages:
           #   The @github/copilot-cli package exposes the `copilot` binary.
           # ----------------------------------------------------------------
           - script: |
-              npm install -g @github/copilot-cli
+              npm install -g @github/copilot
             displayName: "[setup] Install @github/copilot-cli"
 
           # ----------------------------------------------------------------
