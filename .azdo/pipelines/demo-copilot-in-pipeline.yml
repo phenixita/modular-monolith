@@ -1,0 +1,106 @@
+########################################################################
+# demo-copilot-in-pipeline.yml
+#
+# PURPOSE: Minimal demo showing how to call GitHub Copilot CLI from an
+#          Azure DevOps pipeline step.
+#
+# PREREQUISITES:
+#   - A pipeline variable group (or secret variable) named "CopilotToken"
+#     containing a GitHub PAT with Copilot access.
+#
+# HOW IT WORKS:
+#   1. Install the @github/copilot-cli npm package.
+#   2. Authenticate via COPILOT_GITHUB_TOKEN env var (never hard-code it).
+#   3. Call `copilot -p "<prompt>" -s` and capture the output.
+########################################################################
+
+trigger: none          # run manually or wire to your own trigger
+
+pool:
+  vmImage: ubuntu-latest
+
+parameters:
+  - name: copilotModel
+    displayName: Copilot Language Model
+    type: string
+    default: "claude-sonnet-4.6"
+    values:
+      - "claude-haiku-4.5"
+      - "gpt-5.4-mini"
+      - "gpt-5.4"
+      - "claude-sonnet-4.6"
+
+variables:
+  userPrompt: "Explain in one sentence what a modular monolith is."
+
+stages:
+  - stage: CopilotDemo
+    displayName: Copilot in Pipeline — Demo
+    jobs:
+      - job: AskCopilot
+        displayName: Send a prompt to Copilot
+        timeoutInMinutes: 5
+        steps:
+
+          # ----------------------------------------------------------------
+          # STEP 1 — Install the Copilot CLI
+          #   The @github/copilot-cli package exposes the `copilot` binary.
+          # ----------------------------------------------------------------
+          - script: |
+              npm install -g @github/copilot-cli
+            displayName: "[setup] Install @github/copilot-cli"
+
+          # ----------------------------------------------------------------
+          # STEP 2 — Call Copilot
+          #   Key points:
+          #   • COPILOT_GITHUB_TOKEN is injected as an env var from the
+          #     secret pipeline variable — it is NEVER echoed or logged.
+          #   • -p  passes the prompt text.
+          #   • The output is saved to a file for downstream steps.
+          # ----------------------------------------------------------------
+          - script: |
+              set -euo pipefail
+
+              mkdir -p "$(Build.SourcesDirectory)/.tmp"
+              OUTPUT_FILE="$(Build.SourcesDirectory)/.tmp/copilot-response.md"
+
+              echo "## Copilot Response" > "$OUTPUT_FILE"
+              echo "" >> "$OUTPUT_FILE"
+              echo "**Model:** ${{ parameters.copilotModel }}" >> "$OUTPUT_FILE"
+              echo "" >> "$OUTPUT_FILE"
+              echo "**Prompt:** $(userPrompt)" >> "$OUTPUT_FILE"
+              echo "" >> "$OUTPUT_FILE"
+              echo "---" >> "$OUTPUT_FILE"
+              echo "" >> "$OUTPUT_FILE"
+
+              copilot -p "$(userPrompt)" \
+                2>&1 | tee -a "$OUTPUT_FILE"
+
+              echo "Response written to $OUTPUT_FILE"
+
+              # Publish the file as pipeline summary (visible in the Summary tab)
+              echo "##vso[task.uploadsummary]$OUTPUT_FILE"
+            displayName: "[copilot] Ask Copilot"
+            env:
+              # Inject the secret — the CLI reads this env var automatically.
+              COPILOT_GITHUB_TOKEN: $(CopilotToken)
+
+          # ----------------------------------------------------------------
+          # STEP 3 — Publish the response as a build artifact
+          #   The Markdown file is available under the "copilot-response"
+          #   artifact once the pipeline completes.
+          # ----------------------------------------------------------------
+          - task: PublishBuildArtifacts@1
+            displayName: "[artifact] Publish Copilot response"
+            inputs:
+              PathtoPublish: "$(Build.SourcesDirectory)/.tmp/copilot-response.md"
+              ArtifactName: "copilot-response"
+
+          # ----------------------------------------------------------------
+          # STEP 4 — Cleanup (always runs, even on failure)
+          # ----------------------------------------------------------------
+          - script: |
+              rm -rf "$(Build.SourcesDirectory)/.tmp"
+              echo "Cleanup complete."
+            displayName: "[cleanup] Remove temp files"
+            condition: always()

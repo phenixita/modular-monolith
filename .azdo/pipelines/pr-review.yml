@@ -1,0 +1,67 @@
+trigger: none
+
+pr:
+  branches:
+    include:
+      - main
+      - harness
+
+pool:
+  vmImage: ubuntu-latest
+
+parameters:
+  - name: copilotModel
+    displayName: Copilot Language Model
+    type: string
+    default: "claude-sonnet-4.6"
+    values:
+      - "claude-haiku-4.5"
+      - "gpt-5.4-mini"
+      - "gpt-5.4"
+      - "claude-sonnet-4.6"
+
+stages:
+  - stage: CodeReview
+    displayName: PR Code Review
+    jobs:
+      - job: Review
+        displayName: Review PR with Copilot
+        timeoutInMinutes: 10
+        steps:
+          - checkout: self
+            persistCredentials: true
+            fetchDepth: 0
+
+          - script: |
+              npm install -g @github/copilot-cli
+            displayName: Install Copilot CLI
+
+          - script: |
+              set -euo pipefail
+              mkdir -p "$(Build.SourcesDirectory)/.tmp"
+              git diff "origin/$(System.PullRequest.TargetBranchName)...HEAD" \
+                > "$(Build.SourcesDirectory)/.tmp/pr-diff.patch"
+              echo "Diff size: $(wc -l < "$(Build.SourcesDirectory)/.tmp/pr-diff.patch") lines"
+            displayName: Extract PR diff
+
+          - script: |
+              set -euo pipefail
+              bash "$(Build.SourcesDirectory)/.azdo/pipelines/scripts/review-pr.sh" \
+                --model "${{ parameters.copilotModel }}" \
+                --diff  "$(Build.SourcesDirectory)/.tmp/pr-diff.patch" \
+                --output "$(Build.SourcesDirectory)/review-report.md"
+            displayName: Run Copilot code review
+            env:
+              COPILOT_GITHUB_TOKEN: $(CopilotToken)
+
+          - task: PublishBuildArtifacts@1
+            displayName: Publish review report
+            inputs:
+              PathtoPublish: "$(Build.SourcesDirectory)/review-report.md"
+              ArtifactName: "code-review"
+
+          - script: |
+              rm -rf "$(Build.SourcesDirectory)/.tmp"
+              echo "Cleanup complete."
+            displayName: Cleanup temp files
+            condition: always()
