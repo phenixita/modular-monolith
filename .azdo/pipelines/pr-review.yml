@@ -24,8 +24,25 @@ stages:
   - stage: CodeReview
     displayName: PR Code Review
     jobs:
+      - job: CheckPRContext
+        displayName: Verify Pull Request context
+        steps:
+          - checkout: none
+          - script: |
+              if [ -z "$(System.PullRequest.PullRequestId)" ]; then
+                echo "##vso[task.logissue type=warning]This pipeline was not triggered by a Pull Request. Skipping review."
+                echo "##vso[task.setvariable variable=isPR;isOutput=true]false"
+              else
+                echo "Pull Request #$(System.PullRequest.PullRequestId) detected — proceeding with review."
+                echo "##vso[task.setvariable variable=isPR;isOutput=true]true"
+              fi
+            name: prCheck
+            displayName: Check PR context
+
       - job: Review
         displayName: Review PR with Copilot
+        dependsOn: CheckPRContext
+        condition: eq(dependencies.CheckPRContext.outputs['prCheck.isPR'], 'true')
         timeoutInMinutes: 10
         steps:
           - checkout: self
