@@ -12,6 +12,10 @@ if: ${{ github.event.label.name == 'to-analysis' }}
 permissions:
   contents: read
   issues: read
+  copilot-requests: none
+
+features:
+  action-tag: 53d0749e19424a918acd82b4d140264ce48f2f14
 
 tools:
   github:
