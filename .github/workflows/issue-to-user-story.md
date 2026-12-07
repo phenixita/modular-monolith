@@ -13,12 +13,9 @@ permissions:
   contents: read
   issues: read
 
-runs-on: [self-hosted, shawn]
-runs-on-slim: shawn
-
 tools:
   github:
-    toolsets: [default]
+    toolsets: [issues]
 
 safe-outputs:
   add-comment:
@@ -94,4 +91,4 @@ Use GitHub-flavored Markdown. Keep the final comment concise and actionable, and
 
 ## Usage
 
-Apply `to-analysis` to an issue to start the workflow. The workflow and all generated jobs target runners carrying both `self-hosted` and `shawn` labels.
+Apply `to-analysis` to an issue to start the workflow. The generated jobs use the default GitHub-hosted Linux runners required by the agentic workflow runtime.
