@@ -17,6 +17,8 @@ permissions:
 features:
   action-tag: 53d0749e19424a918acd82b4d140264ce48f2f14
 
+inlined-imports: true
+
 tools:
   github:
     toolsets: [issues]
